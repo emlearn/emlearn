@@ -395,3 +395,51 @@ def test_trees_loadable_unsupported_dtype(dtype):
         cmodel = emlearn.convert(estimator, method='loadable', dtype=dtype)
 
 
+
+
+# scikit-learn sends a sample left when feature <= threshold; the generated C must do the same
+THRESHOLD_DTYPES = ['float', 'int8_t', 'int16_t', 'int32_t', 'uint8_t', 'uint16_t']
+
+def threshold_stump(low, high):
+    """One split between two training values: threshold is (low+high)/2, low goes left."""
+    estimator = DecisionTreeClassifier(random_state=0).fit([[low], [low], [high], [high]], [0, 0, 1, 1])
+    assert estimator.tree_.threshold[0] == (low + high) / 2
+    return estimator
+
+@pytest.mark.parametrize("dtype", THRESHOLD_DTYPES)
+@pytest.mark.parametrize("low,high", [(3, 5), (6, 7), (-5, -3), (-7, -6)])
+def test_trees_inline_threshold_equals_sklearn(dtype, low, high):
+    """Whole-number thresholds (4.0): the sample equal to it goes left. x.5 thresholds (6.5): neighbours split."""
+    if low < 0 and dtype.startswith('uint'):
+        pytest.skip('negative values do not fit an unsigned type')
+    estimator = threshold_stump(low, high)
+    X = numpy.array([[v] for v in range(low, high + 1)])
+    cmodel = emlearn.convert(estimator, method='inline', dtype=dtype)
+    numpy.testing.assert_equal(cmodel.predict(X), estimator.predict(X))
+
+@pytest.mark.parametrize("low,high", [(3, 5), (6, 7), (-5, -3), (-7, -6)])
+def test_trees_loadable_threshold_equals_sklearn(low, high):
+    estimator = threshold_stump(low, high)
+    X = numpy.array([[v] for v in range(low, high + 1)])
+    cmodel = emlearn.convert(estimator, method='loadable', dtype='int16_t')
+    numpy.testing.assert_equal(cmodel.predict(X), estimator.predict(X))
+
+@pytest.mark.parametrize("dtype,lower,upper", [
+    ('int8_t', -128, 127), ('int16_t', -32768, 32767), ('uint8_t', 0, 255), ('uint16_t', 0, 65535),
+])
+def test_trees_inline_threshold_at_dtype_limits(dtype, lower, upper):
+    """Training values at the top and bottom of the type: the rounded-up constant still fits"""
+    for low, high in [(upper - 1, upper), (lower, lower + 1)]:
+        estimator = threshold_stump(low, high)
+        X = numpy.array([[low], [high]])
+        cmodel = emlearn.convert(estimator, method='inline', dtype=dtype)
+        numpy.testing.assert_equal(cmodel.predict(X), estimator.predict(X))
+
+def test_trees_inline_threshold_integer_features_equals_sklearn():
+    """Forest on integer pixels (0..16): thresholds are whole numbers or x.5"""
+    X, y = datasets.load_digits(return_X_y=True)
+    estimator = RandomForestClassifier(n_estimators=10, random_state=1).fit(X[::2], y[::2])
+    for dtype in ['float', 'int16_t']:
+        Xin = X.astype(numpy.float32 if dtype == 'float' else numpy.int16)
+        cmodel = emlearn.convert(estimator, method='inline', dtype=dtype)
+        numpy.testing.assert_equal(cmodel.predict(Xin), estimator.predict(X))
