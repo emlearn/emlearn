@@ -306,6 +306,14 @@ def encode_child(index, child):
     assert_valid_child(encoded)
     return encoded
 
+def _c_threshold(value, dtype):
+    """Return the generated split constant.
+    Integer features keep `<` and use floor(threshold)+1; floating-point features
+    keep the threshold and use `<=` (scikit-learn sends a sample left when x <= threshold)."""
+    if 'int' in dtype:
+        value = math.floor(value) + 1
+    return cgen.constant(value, dtype=dtype)
+
 def generate_c_nodes(flat, name, dtype='float', modifiers='static const'):
 
     def make_node(index, node):
@@ -313,7 +321,7 @@ def generate_c_nodes(flat, name, dtype='float', modifiers='static const'):
 
         left = encode_child(index, left_child)
         right = encode_child(index, right_child)
-        value = cgen.constant(value, dtype=dtype)
+        value = _c_threshold(value, dtype)
 
         return "{{ {}, {}, {}, {} }}".format(feature, value, left, right)
 
@@ -371,13 +379,14 @@ def generate_c_inlined(forest, name, n_features, n_classes=0, leaf_bits=0, dtype
         value = cgen.constant(data, dtype=leaf_dtype)
         return (depth*indent * ' ') + "return {};".format(value)
     def c_internal(n, depth):
-        f = """{indent}if (features[{feature}] < {value}) {{
+        f = """{indent}if (features[{feature}] {op} {value}) {{
         {left}
         {indent}}} else {{
         {right}
         {indent}}}""".format(**{
             'feature': cgen.constant(n[0], dtype='int'),
-            'value': cgen.constant(n[1], dtype=dtype),
+            'op': '<' if 'int' in dtype else '<=',
+            'value': _c_threshold(n[1], dtype),
             'left': c_node(n[2], depth+1),
             'right': c_node(n[3], depth+1),
             'indent': depth*indent*' ',
