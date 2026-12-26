@@ -105,6 +105,48 @@ Code can be found in :doc:`eml_audio`.
 .. TODO: show an image of spectrogram
 .. TODO: link an example for mel-frequency spectrogram
 
+Feature scaling
+===============
+
+Fitted scikit-learn linear feature scalers can be converted to self-contained C99 headers using :func:`emlearn.convert`:
+
+- ``StandardScaler`` (including ``with_mean`` and ``with_std`` combinations)
+- ``MinMaxScaler`` (including custom ``feature_range`` and ``clip=True``)
+- ``RobustScaler`` (including ``with_centering``, ``with_scaling``, custom ``quantile_range``, and ``unit_variance=True``)
+
+Example conversion in Python:
+
+.. code-block:: python
+
+    from sklearn.preprocessing import StandardScaler
+    import emlearn
+
+    scaler = StandardScaler().fit(X_train)
+    cscaler = emlearn.convert(scaler, method='inline')
+    cscaler.save(file='my_scaler.h', name='my_scaler')
+
+    # Verify generated C behavior from Python
+    X_scaled = cscaler.transform(X_test)
+
+Usage in C:
+
+.. code-block:: c
+
+    #include "my_scaler.h"
+
+    float raw[4] = { ... };
+    float scaled[4];
+    int err = my_scaler_transform(raw, 4, scaled, 4);
+    // In-place usage (raw == scaled) is also supported.
+    // Returns 0 on success, -1 on NULL pointer, -2 on length mismatch.
+
+Notes and limitations:
+
+- Only ``method='inline'`` and ``dtype='float'`` (32-bit IEEE-754) are currently supported.
+- Parameters are stored as ``static const float`` arrays with no dynamic memory allocation.
+- StandardScaler and RobustScaler compute ``(x - center) * (1 / scale)``; MinMaxScaler computes ``(x - data_min) * scale + feature_range[0]`` (with optional clamping when ``clip=True``). Compared with scikit-learn's ``float64`` path, outputs reflect ``float32`` precision (including rounding of fitted parameters such as large ``mean_``/``data_min_`` offsets, and parameters that overflow or underflow ``float32`` are rejected at conversion time).
+- Sparse matrices and scikit-learn ``Pipeline`` conversion (tracked separately in issue #58) are not yet supported; chain the generated scaler header manually before your model's inference function.
+
 Integrating feature extraction
 ===================================
 

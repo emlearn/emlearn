@@ -12,6 +12,7 @@ from . import bayes
 from . import distance
 from . import mixture
 from . import neighbors
+from . import scaler
 
 
 from typing import Optional
@@ -91,5 +92,7 @@ def convert(estimator,
         return bayes.Wrapper(estimator, method)
     elif kind in ['KNeighborsClassifier']:
         return neighbors.convert_sklearn(estimator, inference=method)
+    elif kind in scaler.SUPPORTED_TRANSFORMERS:
+        return scaler.Wrapper(estimator, method=method, dtype=dtype, kind=kind)
     else:
         raise ValueError("Unknown model type: '{}'".format(kind))
