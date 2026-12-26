@@ -133,6 +133,10 @@ def _extract_params(estimator, kind: str):
             _validate_vector(estimator.data_min_, n_features, 'data_min_'),
             'data_min_',
         )
+        data_max = _to_float32_checked(
+            _validate_vector(estimator.data_max_, n_features, 'data_max_'),
+            'data_max_',
+        )
         scale_arr = _validate_vector(estimator.scale_, n_features, 'scale_')
         scale = _to_float32_checked(scale_arr, 'scale_')
         if numpy.any((scale_arr != 0.0) & (scale == 0.0)):
@@ -141,6 +145,13 @@ def _extract_params(estimator, kind: str):
         _validate_vector(estimator.min_, n_features, 'min_')
 
         bias = low32
+        with numpy.errstate(over='ignore', under='ignore'):
+            span = data_max - center
+            upper_out = span * scale + numpy.float32(bias)
+        if not numpy.all(numpy.isfinite(span)):
+            raise ValueError('Feature span (data_max_ - data_min_) overflows float32')
+        if not numpy.all(numpy.isfinite(upper_out)):
+            raise ValueError('Scaled upper bound overflows float32')
         if clip:
             clip_range = (low32, high32)
     else:

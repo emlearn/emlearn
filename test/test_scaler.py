@@ -288,6 +288,11 @@ def test_scaler_invalid_fitted_parameters():
     with pytest.raises(ValueError, match='underflows float32'):
         emlearn.convert(mm_tiny_scale)
 
+    # Intermediate float32 span overflow (data_min_ and data_max_ are individually finite)
+    mm_span_overflow = MinMaxScaler().fit(numpy.array([[-3e38], [3e38]]))
+    with pytest.raises(ValueError, match='overflows float32'):
+        emlearn.convert(mm_span_overflow)
+
     # Mismatched parameter length
     s_mismatch = RobustScaler().fit(X)
     s_mismatch.center_ = numpy.array([1.0])
